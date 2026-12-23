@@ -148,11 +148,7 @@ It can use:
 
 ### If make reports strange errors
 
-The variables of the table are in the environment, so `make` sees them too. A few programs use the same names in their Makefiles. LVM for example stops with `Is a directory`, because it adds its own files to `SOURCES`. Remove the variable at the beginning of the build script:
-
-```sh
-unset SOURCES
-```
+The variables of the table belong to the script. The programs it starts do not see them, because many Makefiles use the same names. If a program needs one, hand it over: `make VERSION="$version"`.
 
 ## Rules for the content
 

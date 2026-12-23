@@ -13,4 +13,10 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - An upgrade that follows an interrupted one no longer leaves files of the version in between.
 - `--root` with an empty name is refused, and removing never deletes files outside of it.
 - Answering no no longer changes the mark of a dependency.
+- Options work before and after the command. Words that a command does not need are an error.
+- `emperor upgrade` finishes a first installation that was interrupted, and `emperor remove` can remove it.
+- A hook that fails is tried again by the next run.
+- After a change of the channel, emperor asks for an update instead of using the old index.
+- The variables of a recipe no longer reach the Makefiles of the programs.
+- A download with a wrong checksum is not kept.
 - A timer for systemd installs updates every night, if you turn it on.
