@@ -155,6 +155,8 @@ cmd_update() {
 	touch "$db/seen"
 	old_time=$(awk -v c="$channel" '$1 == c { print $2 }' "$db/seen")
 	[ "$time" -ge "${old_time:-0}" ] || die "the server sent an older index than the one already known"
+	days=$((($(date +%s) - time) / 86400))
+	[ "$days" -le 30 ] || warn "the package index is $days days old, the server may not be up to date"
 	awk -F "$tab" 'NR > 1 && (NF != 7 || $1 !~ /^[a-z0-9][a-z0-9+._-]*$/ ||
 		$2 !~ /^[A-Za-z0-9+._~-]+$/ || $3 !~ /^[a-z0-9_]+$/ ||
 		$4 !~ /^[0-9a-f]+$/ || length($4) != 64) { exit 1 }' "$tmp/new" ||
@@ -176,9 +178,20 @@ outdated() {
 		$1 in v && v[$1] != $2 { print $1 }' "$tmp/index" "$tmp/installed"
 }
 
+# Installed packages whose files were replaced only in part
+half_replaced() {
+	for dir in "$db"/pending/*/; do
+		half=${dir%/}
+		half=${half##*/}
+		[ "$half" != old-modules ] && [ -f "${dir}files" ] && [ -d "$db/installed/$half" ] || continue
+		printf '%s ' "$half"
+	done
+}
+
 # Prints the packages to install, dependencies first.
 resolve() {
-	awk -F "$tab" -v wanted="$*" '
+	awk -F "$tab" -v wanted="$*" -v interrupted="$(half_replaced)" '
+		BEGIN { count = split(interrupted, names, " "); for (i = 1; i <= count; i++) half[names[i]] = 1 }
 		FILENAME == ARGV[1] {
 			if (!($1 in ver)) { ver[$1] = $2; line[$1] = $0; dep[$1] = $6 }
 			next
@@ -194,7 +207,7 @@ resolve() {
 			}
 			count = split(dep[n], list, " ")
 			for (i = 1; i <= count; i++) if (list[i] != "-") visit(list[i], n)
-			if (n in ver && have[n] != ver[n]) print line[n]
+			if (n in ver && (have[n] != ver[n] || n in half)) print line[n]
 		}
 		END {
 			count = split(wanted, names, " ")
@@ -251,6 +264,14 @@ cmd_install() {
 	done
 	# shellcheck disable=SC2086
 	resolve $names > "$tmp/plan" || exit 1
+	# A new library can be incompatible with programs that are not in the plan
+	if awk -F "$tab" 'FILENAME == ARGV[1] { have[$1] = 1; next }
+		$1 in have && $7 != "local file" { found = 1 }
+		END { exit !found }' "$tmp/installed" "$tmp/plan"; then
+		say "This needs newer versions of installed packages, so all packages are upgraded."
+		# shellcheck disable=SC2046,SC2086
+		resolve $names $(cut -f 1 "$tmp/installed") > "$tmp/plan" || exit 1
+	fi
 	if [ -s "$tmp/plan" ]; then transaction "$names"; else run_hooks; say "Already installed."; fi
 	for name in $names; do rm -f "$db/installed/$name/auto"; done
 }
@@ -298,10 +319,16 @@ transaction() {
 	: > "$tmp/new"
 	: > "$tmp/before"
 	: > "$tmp/half"
+	# Not every tar knows file capabilities
+	case $(tar --version 2>/dev/null) in
+	*GNU*) xattrs='--xattrs --xattrs-include=security.capability' ;;
+	*) xattrs= ;;
+	esac
 	while IFS=$tab read -r name version parch _; do
 		mkdir "$stages/$name"
 		zstd -dcq "$cache/$name-$version-$parch.emperor.tar.zst" |
-			tar -xpf - --numeric-owner -C "$stages/$name" || die "cannot unpack $name"
+			# shellcheck disable=SC2086
+			tar -xpf - $xattrs --numeric-owner -C "$stages/$name" || die "cannot unpack $name"
 		mv "$stages/$name/.emperor" "$tmp/meta/$name"
 		[ "$(value name "$tmp/meta/$name/info") $(value version "$tmp/meta/$name/info")" = \
 			"$name $version" ] || die "$name contains another package"
@@ -333,6 +360,17 @@ transaction() {
 	while IFS=$tab read -r name _; do record "$name"; done < "$tmp/order"
 	sync
 	while IFS= read -r path; do rm -rf "$root$path"; done < "$tmp/swap"
+	# In the reversed order programs come before their libraries
+	if ! cmp -s "$tmp/plan" "$tmp/order"; then
+		for dir in "$stages"/*/usr/lib; do
+			[ -d "$dir" ] || continue
+			find "$dir" -maxdepth 1 -name '*.so*' ! -type d | while IFS= read -r file; do
+				new=$root/usr/lib/${file##*/}
+				[ -e "$new" ] || [ -L "$new" ] || cp -a "$file" "$new"
+			done
+		done
+		sync
+	fi
 	while IFS=$tab read -r name version _; do
 		say "Installing $name $version"
 		commit "$name"
@@ -547,6 +585,12 @@ delete_files() {
 		fi
 		case $type:$path in
 		d:*) continue ;;
+		esac
+		if [ -d "$root$path" ] && [ ! -L "$root$path" ]; then
+			warn "keeping $path because it is a directory now"
+			continue
+		fi
+		case $type:$path in
 		?:/etc/*)
 			now=$(content "$root$path")
 			case $now in
@@ -733,7 +777,10 @@ cmd_channel() {
 	mkdir -p "$(dirname "$conf")"
 	[ ! -f "$conf" ] || sed '/^channel=/d' "$conf" > "$tmp/conf"
 	echo "channel=$1" >> "$tmp/conf"
-	cat "$tmp/conf" > "$conf"
+	cp -p "$conf" "$conf.part"
+	cat "$tmp/conf" > "$conf.part"
+	sync
+	mv -f "$conf.part" "$conf"
 	say "Channel is now $1. Run emperor update and emperor upgrade."
 }
 

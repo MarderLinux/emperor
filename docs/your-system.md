@@ -82,4 +82,4 @@ This replaces the files without a copy of the old ones. Make a backup first, and
 
 ## Kernels
 
-If a package contains `/usr/lib/modules/VERSION/vmlinuz`, emperor keeps the modules of the version before until the next upgrade. The computer can then still start with the previous kernel. Copying the kernel to your boot loader is the task of a [hook](hooks.md).
+If a package contains `/usr/lib/modules/VERSION/vmlinuz`, emperor keeps the modules of the version before until the next kernel update. The computer can then still start with the previous kernel. Copying the kernel to your boot loader is the task of a [hook](hooks.md).

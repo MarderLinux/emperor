@@ -86,7 +86,7 @@ make
 make DESTDIR="$1" install
 ```
 
-`DESTDIR="$1"` is the important part. It installs into the package and not into the running system.
+Do not forget `DESTDIR="$1"`. Without it, the files go into the running system.
 
 ## The files of a recipe
 

@@ -21,4 +21,6 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - After a change of the channel, emperor asks for an update instead of using the old index.
 - The variables of a recipe no longer reach the Makefiles of the programs.
 - A download with a wrong checksum is not kept.
+- Packages keep the capabilities of files. This needs GNU tar, and for building also `getcap` and `setcap`.
+- A download that stands still for a minute is given up.
 - A timer for systemd installs updates every night, if you turn it on.
