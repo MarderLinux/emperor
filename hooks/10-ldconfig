@@ -1,0 +1,5 @@
+#!/bin/sh
+# Updates the cache of libraries
+grep -q '/lib[^/]*/.*\.so' || exit 0
+command -v ldconfig > /dev/null || exit 0
+exec ldconfig

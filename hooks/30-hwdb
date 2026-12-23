@@ -1,0 +1,5 @@
+#!/bin/sh
+# Updates the list of known hardware
+grep -q '^/usr/lib/udev/hwdb\.d/' || exit 0
+command -v systemd-hwdb > /dev/null || exit 0
+exec systemd-hwdb update

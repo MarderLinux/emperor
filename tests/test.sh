@@ -1,0 +1,606 @@
+#!/bin/sh
+# Tests emperor in a temporary directory. Needs root, nothing outside changes.
+set -u
+top=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+root=$dir/root
+repo=$dir/repo
+passed=0
+failed=0
+export SOURCES="$dir/sources" WORK="$dir/work" JOBS=1
+
+e() { sh "$top/emperor" --root "$root" -y "$@" > "$dir/out" 2>&1 < /dev/null; }
+
+result() {
+	if [ "$1" = 0 ]; then passed=$((passed + 1)); echo "ok      $2"
+	else failed=$((failed + 1)); echo "FAILED  $2"; sed 's/^/        /' "$dir/out"; fi
+}
+ok() { text=$1; shift; "$@"; result $? "$text"; }
+no() { text=$1; shift; if "$@"; then result 1 "$text"; else result 0 "$text"; fi; }
+says() { grep -q -- "$1" "$dir/out"; }
+
+# recipe NAME VERSION DEPENDS, the build script comes from standard input
+recipe() {
+	mkdir -p "$dir/recipes/$1"
+	echo "$2" > "$dir/recipes/$1/version"
+	echo 1 > "$dir/recipes/$1/release"
+	echo "Test package $1" > "$dir/recipes/$1/about"
+	printf '%s\n' $3 > "$dir/recipes/$1/depends"
+	cat > "$dir/recipes/$1/build"
+}
+build() { bash "$top/emperor-build" "$dir/recipes/$1" "$repo" > "$dir/out" 2>&1; }
+index() { bash "$top/emperor-index" "$repo" "${1:-rolling}" "$(uname -m)" "${2:-$dir/key}" > "$dir/out" 2>&1; }
+
+mkdir -p "$repo" "$root/etc/emperor/keys"
+openssl genpkey -algorithm ed25519 -out "$dir/key" 2>/dev/null
+openssl genpkey -algorithm ed25519 -out "$dir/other" 2>/dev/null
+openssl pkey -in "$dir/key" -pubout -out "$root/etc/emperor/keys/test.pem"
+printf 'channel=rolling\nserver=file://%s\n' "$repo" > "$root/etc/emperor/emperor.conf"
+
+recipe base 1.0 "" <<'EOF'
+mkdir -p "$1/usr/bin" "$1/etc"
+echo base > "$1/usr/bin/base"
+EOF
+touch "$dir/recipes/base/essential"
+recipe lib 1.0 base <<'EOF'
+mkdir -p "$1/usr/lib/lib"
+echo one > "$1/usr/lib/lib/data"
+echo old > "$1/usr/lib/lib/old file"
+ln -s data "$1/usr/lib/lib/link"
+EOF
+recipe app 1.0 lib <<'EOF'
+mkdir -p "$1/usr/bin" "$1/etc/app" "$1/usr/share/app/private"
+echo app > "$1/usr/bin/app"
+chmod 4755 "$1/usr/bin/app"
+chmod 700 "$1/usr/share/app/private"
+echo 1 > "$1/etc/app/a.conf"
+echo 1 > "$1/etc/app/b.conf"
+ln -s one "$1/etc/app/link"
+EOF
+recipe clash 1.0 "" <<'EOF'
+mkdir -p "$1/usr/bin"
+echo clash > "$1/usr/bin/app"
+EOF
+recipe broken 1.0 missing <<'EOF'
+mkdir -p "$1/usr/bin"
+echo broken > "$1/usr/bin/broken"
+EOF
+recipe wrong 1.0 "" <<'EOF'
+mkdir -p "$1/lib"
+echo wrong > "$1/lib/wrong"
+EOF
+
+ok "show the version" e --version
+ok "list on an empty system" e list
+ok "history on an empty system" e history
+ok "and it says so" says "Nothing is recorded"
+for p in base lib app clash broken; do ok "build $p" build $p; done
+no "build refuses files in /lib" build wrong
+first=$(sha256sum "$repo"/app-*.zst)
+build app
+touch "$dir/recipes/wrong/layout"
+ok "build a package with its own layout" build wrong
+rm -f "$repo"/wrong-*
+rm -f "$dir/recipes/wrong/layout"
+REFUSED= build wrong
+result $? "build without refused directories"
+rm -f "$repo"/wrong-*
+build app
+ok "building twice gives the same package" [ "$first" = "$(sha256sum "$repo"/app-*.zst)" ]
+ok "write the index" index
+if bash "$top/emperor-index" "$repo" rolling other "$dir/key" > "$dir/out" 2>&1; then r=1; else r=0; fi
+result $r "an empty index is refused"
+
+no "upgrade before update" e upgrade
+ok "update" e update
+index rolling "$dir/other"
+no "index with an unknown key is refused" e update
+index stable
+no "index of another channel is refused" e update
+index
+cp "$repo/index" "$dir/index.old"; cp "$repo/index.sig" "$dir/index.old.sig"
+sleep 1; index; e update
+cp "$dir/index.old" "$repo/index"; cp "$dir/index.old.sig" "$repo/index.sig"
+no "older index is refused" e update
+echo "x" >> "$repo/index"
+no "changed index is refused" e update
+recipe whole 2.0 half <<'EOF'
+mkdir -p "$1/usr/bin" "$1/usr/lib"
+echo whole > "$1/usr/bin/whole"
+echo half > "$1/usr/lib/libhalf.so.1"
+echo odd > "$1/usr/lib/odd\\x2dname"
+EOF
+mkdir "$dir/recipes/half"
+echo whole > "$dir/recipes/half/part-of"
+echo "Part of whole" > "$dir/recipes/half/about"
+echo 'usr/lib/lib*.so.*' > "$dir/recipes/half/paths"
+ok "build a package with a part" build whole
+no "a part cannot be built alone" build half
+index; e update
+ok "install a package with its part" e install whole
+ok "part is installed" [ "$(cat "$root/usr/lib/libhalf.so.1")" = half ]
+ok "backslash in a file name" e check whole
+e files whole
+ok "backslash is listed" says "odd"
+no "file is only in the part" says libhalf
+ok "remove both" e remove whole half
+
+no "unknown package" e install nothing
+ok "history of the part" e history half
+ok "history knows the installation" says "^[-0-9]* [:0-9]* installed half 2.0-1$"
+ok "history knows the removal" says "^[-0-9]* [:0-9]* removed half 2.0-1$"
+no "history shows only this package" says whole
+no "history of an unknown package" e history nothing
+ok "search on an empty system" e search "package lib"
+ok "install the first package" e install clash
+ok "install shows the version" says "clash 1.0-1"
+ok "remove the only package" e remove clash
+ok "the only package is gone" [ ! -e "$root/usr/bin/app" ]
+no "missing dependency" e install broken
+ok "missing dependency is named" says "missing (needed by broken)"
+ok "install with dependencies" e install app
+ok "dependency is installed" [ -f "$root/usr/lib/lib/data" ]
+ok "link is installed" [ "$(readlink "$root/usr/lib/lib/link")" = data ]
+ok "special rights are kept" [ "$(stat -c %a "$root/usr/bin/app")" = 4755 ]
+ok "directory rights are kept" [ "$(stat -c %a "$root/usr/share/app/private")" = 700 ]
+ok "no leftovers in the root" [ ! -e "$root/.emperor" ]
+ok "stage is empty" [ ! -e "$root/usr/.emperor" ]
+ok "check finds no change" e check
+ok "install again does nothing" e install app
+ok "install again says so" says "Already installed"
+e list
+ok "list marks dependencies" says "lib 1.0-1 (dependency)"
+ok "owns" e owns /usr/bin/app
+ok "owns names the package" says "^app$"
+no "owns with a foreign file" e owns /usr/bin/none
+e files app
+ok "files" says "^/etc/app/a.conf$"
+ok "search" e search "PACKAGE LIB"
+no "search without result" e search xyz
+ok "info" e info app
+no "info of an unknown package" e info nothing
+
+no "conflict is refused" e install clash
+ok "conflict names both packages" says "belongs to app and clash"
+ok "file is unchanged after a conflict" grep -q app "$root/usr/bin/app"
+
+echo mine > "$root/etc/app/a.conf"
+ln -sfn mine "$root/etc/app/link"
+recipe lib 1.1 base <<'EOF'
+mkdir -p "$1/usr/lib/lib"
+echo two > "$1/usr/lib/lib/data"
+EOF
+recipe app 1.1 lib <<'EOF'
+mkdir -p "$1/usr/bin" "$1/etc/app" "$1/usr/lib/lib"
+echo app2 > "$1/usr/bin/app"
+echo 2 > "$1/etc/app/a.conf"
+echo 2 > "$1/etc/app/b.conf"
+ln -s two "$1/etc/app/link"
+echo moved > "$1/usr/lib/lib/old file"
+EOF
+build lib; build app; index
+ok "update shows upgrades" e update
+ok "number of upgrades" says "2 packages can be upgraded"
+ok "upgrade" e upgrade
+ok "new content" [ "$(cat "$root/usr/lib/lib/data")" = two ]
+ok "file can move to another package" [ "$(cat "$root/usr/lib/lib/old file")" = moved ]
+ok "old link is gone" [ ! -L "$root/usr/lib/lib/link" ]
+ok "old directory is gone" [ ! -d "$root/usr/share/app" ]
+ok "changed setting is kept" [ "$(cat "$root/etc/app/a.conf")" = mine ]
+ok "new setting is next to it" [ "$(cat "$root/etc/app/a.conf.new")" = 2 ]
+ok "changed link is kept" [ "$(readlink "$root/etc/app/link")" = mine ]
+ok "new link is next to it" [ "$(readlink "$root/etc/app/link.new")" = two ]
+ok "unchanged setting is updated" [ "$(cat "$root/etc/app/b.conf")" = 2 ]
+ok "nothing left to upgrade" e upgrade
+no "check reports the changed setting" e check app
+ok "check names the file" says "changed /etc/app/a.conf"
+
+recipe kernel 1.0 "" <<'EOF'
+mkdir -p "$1/usr/lib/modules/1.0/kernel"
+echo new > "$1/usr/lib/modules/1.0/vmlinuz"
+EOF
+build kernel; index; e update
+ok "install a kernel" e install kernel
+
+no "essential package stays" e remove base
+no "needed package stays" e remove lib
+ok "remove" e remove app
+ok "program is gone" [ ! -e "$root/usr/bin/app" ]
+ok "changed setting survives" [ "$(cat "$root/etc/app/a.conf")" = mine ]
+ok "autoremove" e autoremove
+ok "unused dependency is gone" [ ! -e "$root/usr/lib/lib" ]
+ok "essential package survives autoremove" [ -f "$root/usr/bin/base" ]
+
+echo foreign > "$root/usr/bin/app"
+no "foreign file is not replaced" e install app
+ok "foreign file is unchanged" [ "$(cat "$root/usr/bin/app")" = foreign ]
+ok "foreign file is replaced on request" e --overwrite install app
+ok "setting from before is kept" [ "$(cat "$root/etc/app/a.conf")" = mine ]
+
+e remove app
+mkdir -p "$root/var/lib/emperor/pending/app"
+zstd -dcq "$repo"/app-1.1-*.zst | tar -xOf - ./.emperor/files > "$root/var/lib/emperor/pending/app/files"
+echo half > "$root/usr/bin/app"
+ok "interrupted installation can be repeated" e install app
+ok "interrupted installation is complete" [ "$(cat "$root/usr/bin/app")" = app2 ]
+
+mkdir -p "$root/var/lib/emperor/pending/app" "$root/usr/share/later"
+printf "f\t0\t/usr/share/later/file\nd\t755\t/usr/share/later\n" > "$root/var/lib/emperor/pending/app/files"
+echo later > "$root/usr/share/later/file"
+ok "remove after an interrupted upgrade" e remove app
+ok "files of the interrupted upgrade are gone" [ ! -e "$root/usr/share/later" ]
+ok "its record is gone" [ ! -e "$root/var/lib/emperor/pending/app" ]
+
+# Hooks run inside the root, so it needs a shell
+mkdir -p "$root/bin"
+cp -L "$(command -v sh)" "$root/bin/sh"
+ldd "$root/bin/sh" | grep -o '/[^ )]*' | while read -r file; do
+	[ "$file" != "$root/bin/sh:" ] && [ -f "$file" ] || continue
+	mkdir -p "$root${file%/*}"
+	cp -L "$file" "$root$file"
+done
+ran() { [ "$(cat "$root/ran" 2>/dev/null)" = "$1" ]; }
+recipe hooked 1.0 "" <<'EOF'
+mkdir -p "$1/usr/lib/emperor/hooks"
+cat > "$1/usr/lib/emperor/hooks/50-watch" <<'END'
+#!/bin/sh
+while read -r path; do
+	case $path in /usr/share/watched/*) echo "$path" >> /ran ;; esac
+done
+END
+printf '#!/bin/sh\necho wrong >> /ran\n' > "$1/usr/lib/emperor/hooks/60-off"
+chmod 755 "$1/usr/lib/emperor/hooks/50-watch"
+EOF
+recipe watched 1.0 hooked <<'EOF'
+mkdir -p "$1/usr/share/watched"
+echo 1 > "$1/usr/share/watched/file"
+EOF
+build hooked; build watched; index; e update
+ok "install a package together with the hook for it" e install watched
+ok "the hook got the path" ran /usr/share/watched/file
+rm -f "$root/ran"
+e install app
+ok "the hook skips other files" ran ""
+e remove watched
+ok "the hook runs after a removal" ran /usr/share/watched/file
+rm -f "$root/ran"
+echo /usr/share/watched/late > "$root/var/lib/emperor/changed"
+e install base
+ok "work left by an interruption is done" ran /usr/share/watched/late
+ok "and only once" [ ! -e "$root/var/lib/emperor/changed" ]
+rm -f "$root/ran"
+mkdir -p "$root/etc/emperor/hooks"
+printf '#!/bin/sh\necho own >> /ran\nexit 1\n' > "$root/etc/emperor/hooks/50-watch"
+chmod 755 "$root/etc/emperor/hooks/50-watch"
+ok "a failing hook does not stop emperor" e install watched
+ok "but it is reported" says "the hook 50-watch failed"
+ok "a hook in /etc replaces the one of the package" ran own
+rm -f "$root/ran"
+ln -sf /dev/null "$root/etc/emperor/hooks/50-watch"
+e remove watched
+ok "a link to /dev/null turns a hook off" ran ""
+rm -rf "$root/etc/emperor/hooks"
+e remove hooked; e remove app
+mkdir -p "$root/usr/share"
+ln -s "$dir/outside" "$root/usr/share/app"; mkdir "$dir/outside"
+recipe outside 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/app"
+echo out > "$1/usr/share/app/file"
+EOF
+build outside; index; e update
+no "link out of the root is refused" e install outside
+ok "nothing is written outside" [ ! -e "$dir/outside/file" ]
+rm -f "$root/usr/share/app"
+e install app
+
+e remove app; e clean
+file=$(ls "$repo"/app-1.1-*.zst)
+cp "$file" "$dir/good"; echo x >> "$file"
+no "package with a wrong checksum is refused" e install app
+ok "nothing is installed from it" [ ! -e "$root/usr/bin/app" ]
+cp "$dir/good" "$file"
+mkdir "$dir/local"; cp "$file" "$dir/local/"
+no "local file needs --unsigned" e install "$dir/local/${file##*/}"
+ok "local file with --unsigned" e --unsigned install "$dir/local/${file##*/}"
+
+index stable
+ok "change the channel" e channel stable
+ok "update from the other channel" e update
+no "wrong name of a channel" e channel ../other
+if sh "$top/emperor" --root "$root" remove app > "$dir/out" 2>&1 < /dev/null; then r=1; else r=0; fi
+result $r "no answer means no"
+ok "package is still there" [ -f "$root/usr/bin/app" ]
+( exec 9> "$root/var/lib/emperor/lock"; flock -n 9; e remove app ); r=$?
+ok "second emperor has to wait" [ "$r" != 0 ]
+
+# The channel is stable here
+publish() {
+	for p; do build "$p" || return 1; done
+	index stable && e update
+}
+
+# newest VERSION OLDER, both are in the repository
+newest() {
+	rm -f "$repo"/number-*
+	for v; do echo "$v" > "$dir/recipes/number/version"; build number; done
+	index stable
+	[ "$(awk -F '\t' '$1 == "number" { print $2 }' "$repo/index")" = "$1-1" ]
+}
+recipe number 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/number"
+EOF
+for pair in "1.10 1.9" "2.13p1 2.13" "1.9.17p2 1.9.17" "1.9.17p10 1.9.17p9" "10.6p2 10.6p1" \
+	"10.10p1 10.6p2" "3.8a 3.8" "3.9 3.8a" "2026f 2026e" "2027a 2026f" "20260101 20250605" "2.0 2.0~rc1"; do
+	# shellcheck disable=SC2086
+	ok "${pair% *} is newer than ${pair#* }" newest $pair
+done
+rm -f "$repo"/number-*
+echo 1.0 > "$dir/recipes/number/version"
+for release in 9 10; do echo $release > "$dir/recipes/number/release"; build number; done
+index stable
+ok "release 10 is newer than release 9" grep -q "^number$(printf '\t')1.0-10$(printf '\t')" "$repo/index"
+rm -f "$repo"/number-*
+
+recipe names 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/names"
+cd "$1/usr/share/names"
+for name in "a b" " first" "last " "*" "[x]" "-rf" "\$HOME" "it's" "odd\\x2dname"; do echo "$name" > "./$name"; done
+EOF
+ok "build a package with unusual file names" publish names
+ok "install it" e install names
+ok "check it" e check names
+ok "owns with a space at the end" e owns "/usr/share/names/last "
+ok "owns with a backslash" e owns '/usr/share/names/odd\x2dname'
+echo keep > "$root/usr/share/names/neighbour"
+ok "remove it" e remove names
+ok "only its files are gone" [ "$(ls -A "$root/usr/share/names")" = neighbour ]
+rm -rf "$root/usr/share/names"
+
+recipe twins 1.0 "" <<'EOF'
+mkdir -p "$1/usr/bin" "$1/usr/share/twins"
+echo twin > "$1/usr/bin/twin"
+chmod 6755 "$1/usr/bin/twin"
+ln "$1/usr/bin/twin" "$1/usr/share/twins/twin"
+EOF
+publish twins
+ok "install hard links" e install twins
+ok "hard links stay connected" [ "$root/usr/bin/twin" -ef "$root/usr/share/twins/twin" ]
+ok "files belong to root" [ "$(stat -c %u:%g "$root/usr/bin/twin")" = 0:0 ]
+recipe twins 2.0 "" <<'EOF'
+mkdir -p "$1/usr/bin" "$1/usr/share/twins"
+echo twin2 > "$1/usr/bin/twin"
+chmod 4755 "$1/usr/bin/twin"
+ln "$1/usr/bin/twin" "$1/usr/share/twins/twin"
+chmod 700 "$1/usr/share/twins"
+EOF
+publish twins
+ok "upgrade hard links" e upgrade
+ok "hard links are still connected" [ "$root/usr/bin/twin" -ef "$root/usr/share/twins/twin" ]
+ok "new special rights" [ "$(stat -c %a "$root/usr/bin/twin")" = 4755 ]
+ok "new directory rights" [ "$(stat -c %a "$root/usr/share/twins")" = 700 ]
+
+# forge LINE, adds a line to the list of files of a package
+forge() {
+	rm -rf "$dir/forge"; mkdir "$dir/forge"
+	zstd -dcq "$repo"/twins-2.0-*.zst | tar -xpf - -C "$dir/forge"
+	sed -i 's/^name: .*/name: forged/' "$dir/forge/.emperor/info"
+	rm -f "$dir/forge/usr/bin/twin"; echo forged > "$dir/forge/usr/bin/forged"
+	mv "$dir/forge/usr/share/twins" "$dir/forge/usr/share/forged"; rm -f "$dir/forge/usr/share/forged/twin"
+	{
+		printf 'd\t755\t/usr\nd\t755\t/usr/bin\nd\t755\t/usr/share\nd\t700\t/usr/share/forged\n'
+		printf 'f\t%s\t/usr/bin/forged\n' "$(sha256sum < "$dir/forge/usr/bin/forged" | cut -d ' ' -f 1)"
+		printf "$1"
+	} > "$dir/forge/.emperor/files"
+	tar -cf - -C "$dir/forge" . | zstd -qf -o "$dir/local/forged.emperor.tar.zst"
+}
+forge ''
+ok "package with a right list" e --unsigned install "$dir/local/forged.emperor.tar.zst"
+e remove forged
+forge 'f\t0\t/usr/share/../../outside\n'
+no "list with .. is refused" e --unsigned install "$dir/local/forged.emperor.tar.zst"
+forge 'f\t0\t/usr/share/later-from-user\n'
+no "list with a file that is not in the package is refused" e --unsigned install "$dir/local/forged.emperor.tar.zst"
+forge ''; sed -i '/bin\/forged/d' "$dir/forge/.emperor/files"
+tar -cf - -C "$dir/forge" . | zstd -qf -o "$dir/local/forged.emperor.tar.zst"
+no "file that is not in the list is refused" e --unsigned install "$dir/local/forged.emperor.tar.zst"
+ok "nothing of it is installed" [ ! -e "$root/usr/bin/forged" ]
+ok "no stage is left after a refusal" [ ! -e "$root/usr/.emperor" ]
+no "conflict with app" e install clash
+ok "no stage is left after a conflict" [ ! -e "$root/usr/.emperor" ]
+
+recipe shape 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/shape/a" "$1/usr/share/shape/c" "$1/usr/share/shape/f"
+cd "$1/usr/share/shape"
+echo 1 > a/file; ln -s c b; echo 1 > c/file; echo 1 > d; echo 1 > f/x
+EOF
+publish shape; e install shape
+recipe shape 2.0 "" <<'EOF'
+mkdir -p "$1/usr/share/shape/g" "$1/usr/share/shape/b" "$1/usr/share/shape/d"
+cd "$1/usr/share/shape"
+ln -s g a; echo 2 > g/file; echo 2 > b/file; echo 2 > d/new; echo 2 > f
+EOF
+publish shape
+echo foreign > "$root/usr/share/shape/a/mine"
+no "directory with a foreign file does not become a link" e upgrade
+ok "the foreign file is still there" [ -f "$root/usr/share/shape/a/mine" ]
+rm -f "$root/usr/share/shape/a/mine"
+ok "directories, links and files change their type" e upgrade
+ok "directory became a link" [ "$(readlink "$root/usr/share/shape/a")" = g ]
+ok "file behind the new link is there" [ "$(cat "$root/usr/share/shape/g/file")" = 2 ]
+ok "link became a directory" [ ! -L "$root/usr/share/shape/b" ]
+ok "file in the new directory" [ "$(cat "$root/usr/share/shape/b/file")" = 2 ]
+ok "target of the old link is gone" [ ! -e "$root/usr/share/shape/c" ]
+ok "file became a directory" [ -f "$root/usr/share/shape/d/new" ]
+ok "directory became a file" [ -f "$root/usr/share/shape/f" ]
+ok "check after the change of types" e check shape
+e remove shape
+ok "nothing of it is left" [ ! -e "$root/usr/share/shape" ]
+
+recipe give 1.0 "" <<'EOF'
+mkdir -p "$1/etc" "$1/usr/share/give"
+echo 1 > "$1/etc/given.conf"
+echo 1 > "$1/usr/share/give/data"
+EOF
+recipe take 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/take"
+echo 1 > "$1/usr/share/take/data"
+EOF
+publish give take; e install give take
+recipe give 2.0 "" <<'EOF'
+mkdir -p "$1/usr/share/give"
+echo 2 > "$1/usr/share/give/data"
+EOF
+recipe take 2.0 "" <<'EOF'
+mkdir -p "$1/etc" "$1/usr/share/take"
+echo 2 > "$1/etc/given.conf"
+EOF
+publish give take
+ok "a setting moves to another package" e upgrade
+ok "the unchanged setting is updated" [ "$(cat "$root/etc/given.conf")" = 2 ]
+ok "it is not seen as changed" [ ! -e "$root/etc/given.conf.new" ]
+e owns /etc/given.conf
+ok "it belongs to the other package" says "^take$"
+
+recipe changing 1.0 first <<'EOF'
+mkdir -p "$1/usr/share/changing"
+EOF
+for p in first second; do
+	recipe $p 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/$name"
+EOF
+done
+publish first second changing; e install changing
+recipe changing 2.0 second <<'EOF'
+mkdir -p "$1/usr/share/changing"
+EOF
+publish changing
+ok "upgrade with other dependencies" e upgrade
+e list
+ok "the new dependency is marked" says "second 1.0-1 (dependency)"
+e autoremove; e list
+no "the old dependency is removed" says "^first "
+ok "the new dependency stays" says "^second "
+ok "essential package stays" says "^base "
+
+# The name of a new setting is a directory, so the second package cannot be finished
+recipe oldlib 1.0 "" <<'EOF'
+mkdir -p "$1/usr/lib"
+echo 1 > "$1/usr/lib/libold.so.1"
+EOF
+recipe olduser 1.0 oldlib <<'EOF'
+mkdir -p "$1/etc"
+echo 1 > "$1/etc/olduser.conf"
+EOF
+publish oldlib olduser; e install olduser
+recipe oldlib 2.0 "" <<'EOF'
+mkdir -p "$1/usr/lib"
+echo 2 > "$1/usr/lib/libold.so.2"
+EOF
+recipe olduser 2.0 oldlib <<'EOF'
+mkdir -p "$1/etc"
+echo 2 > "$1/etc/olduser.conf"
+EOF
+publish oldlib olduser
+echo mine > "$root/etc/olduser.conf"; mkdir "$root/etc/olduser.conf.new"
+no "upgrade stops in the middle" e upgrade
+ok "old library stays until all programs are new" [ -f "$root/usr/lib/libold.so.1" ]
+ok "no stage is left after an error" [ ! -e "$root/usr/.emperor" ]
+rmdir "$root/etc/olduser.conf.new"
+ok "upgrade can be repeated" e upgrade
+ok "old library is gone now" [ ! -e "$root/usr/lib/libold.so.1" ]
+ok "new library is there" [ -f "$root/usr/lib/libold.so.2" ]
+ok "new setting is next to the changed one" [ "$(cat "$root/etc/olduser.conf.new")" = 2 ]
+ok "no pending record is left" [ -z "$(ls -A "$root/var/lib/emperor/pending")" ]
+
+mv "$root/var/lib/emperor/installed/twins" "$root/var/lib/emperor/ready"
+ok "record that was being exchanged is found" e install twins
+ok "and nothing is installed again" says "Already installed"
+
+for v in 1.0 2.0; do
+	recipe glibc $v "" <<'EOF'
+mkdir -p "$1/usr/share/glibc"
+echo $version > "$1/usr/share/glibc/version"
+EOF
+	recipe early $v glibc <<'EOF'
+mkdir -p "$1/usr/share/early"
+EOF
+	build glibc; build early
+	if [ $v = 1.0 ]; then index stable; e update; e install early; fi
+done
+index stable; e update
+last() { [ "$(sed -n 's/^Installing \([^ ]*\) .*/\1/p' "$dir/out" | tail -n 1)" = "$1" ]; }
+ok "upgrade glibc" e upgrade
+ok "a newer glibc comes first" last early
+rm -f "$repo"/glibc-2.0-* "$repo"/early-2.0-*
+index stable; e update
+ok "go back to an older glibc" e upgrade
+ok "an older glibc comes last" last glibc
+e history glibc
+ok "history shows the way there" says "changed glibc 1.0-1 -> 2.0-1$"
+ok "history shows the way back" says "changed glibc 2.0-1 -> 1.0-1$"
+ok "the older glibc is installed" [ "$(cat "$root/usr/share/glibc/version")" = 1.0 ]
+
+for v in 1.1 1.2; do
+	recipe kernel $v "" <<'EOF'
+mkdir -p "$1/usr/lib/modules/$version/kernel"
+echo "$version" > "$1/usr/lib/modules/$version/vmlinuz"
+echo "$version" > "$1/usr/lib/modules/$version/kernel/net.ko"
+EOF
+	publish kernel
+	ok "upgrade the kernel to $v" e upgrade
+	[ $v != 1.1 ] || ok "modules of the fallback kernel 1.0 stay" [ -f "$root/usr/lib/modules/1.0/vmlinuz" ]
+done
+ok "modules of the fallback kernel 1.1 stay" [ -f "$root/usr/lib/modules/1.1/kernel/net.ko" ]
+ok "modules of the kernel before it are gone" [ ! -e "$root/usr/lib/modules/1.0" ]
+rm -f "$repo"/kernel-1.2-*
+index stable; e update
+ok "go back to the fallback kernel" e upgrade
+ok "its modules are there" [ -f "$root/usr/lib/modules/1.1/kernel/net.ko" ]
+
+# The shell reads the script while the package replaces it
+recipe self 1.0 "" <<'EOF'
+install -D -m 755 "$recipe/script" "$1/usr/bin/self"
+EOF
+cp "$top/emperor" "$dir/recipes/self/script"
+publish self; e install self
+echo 2.0 > "$dir/recipes/self/version"
+yes 'exit 99' | head -n 5000 > "$dir/recipes/self/script"
+publish self
+ok "emperor replaces itself" sh -c 'sh "$1/usr/bin/self" --root "$1" -y upgrade > "$2" 2>&1 < /dev/null' - "$root" "$dir/out"
+ok "the new script is there" grep -q "exit 99" "$root/usr/bin/self"
+ok "nothing left after replacing itself" e upgrade
+ok "and says so" says "up to date"
+
+cp "$repo/index" "$dir/index.old"; cp "$repo/index.sig" "$dir/index.old.sig"
+sleep 1; index stable; e update
+e channel rolling; index rolling
+ok "update from the first channel again" e update
+e channel stable
+cp "$dir/index.old" "$repo/index"; cp "$dir/index.old.sig" "$repo/index.sig"
+no "older index is refused after two changes of the channel" e update
+index stable
+: > "$root/var/lib/emperor/index"
+ok "an empty index after a power loss is replaced" e update
+
+# The hooks of this repository, with programs that only write down their names
+mkdir "$dir/fake"
+for p in ldconfig systemd-sysusers systemd-hwdb systemd-tmpfiles depmod systemctl; do
+	printf '#!/bin/sh\necho "%s $*" >> "%s"\n' "$p" "$dir/called" > "$dir/fake/$p"
+	chmod 755 "$dir/fake/$p"
+done
+hook() {
+	: > "$dir/called"
+	printf '/usr/bin/other\n%s\n' "$2" | PATH="$dir/fake:$PATH" sh "$top/hooks/$1" > "$dir/out" 2>&1 &&
+		[ "$(cat "$dir/called")" = "$3" ]
+}
+ok "hook for libraries" hook 10-ldconfig /usr/lib/libx.so.1 "ldconfig "
+ok "hook for libraries of another processor type" hook 10-ldconfig /usr/lib32/libx.so.1 "ldconfig "
+ok "hook for users" hook 20-sysusers /usr/lib/sysusers.d/x.conf "systemd-sysusers "
+ok "hook for hardware" hook 30-hwdb /usr/lib/udev/hwdb.d/x.hwdb "systemd-hwdb update"
+ok "hook for directories" hook 40-tmpfiles /usr/lib/tmpfiles.d/x.conf "systemd-tmpfiles --create"
+ok "hook for modules leaves out removed kernels" hook 50-depmod /usr/lib/modules/0-removed/kernel ""
+for h in "$top"/hooks/*; do ok "hook ${h##*/} skips other files" hook "${h##*/}" /usr/share/other ""; done
+
+echo "$passed passed, $failed failed"
+[ "$failed" = 0 ]

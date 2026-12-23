@@ -1,0 +1,5 @@
+#!/bin/sh
+# Creates the users of services
+grep -q '^/usr/lib/sysusers\.d/' || exit 0
+command -v systemd-sysusers > /dev/null || exit 0
+exec systemd-sysusers

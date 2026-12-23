@@ -1,0 +1,5 @@
+#!/bin/sh
+# Creates directories with special rights
+grep -q '^/usr/lib/tmpfiles\.d/' || exit 0
+command -v systemd-tmpfiles > /dev/null || exit 0
+exec systemd-tmpfiles --create

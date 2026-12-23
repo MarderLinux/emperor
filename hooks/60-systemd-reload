@@ -1,0 +1,5 @@
+#!/bin/sh
+# Tells a running systemd about new services
+grep -q '^/usr/lib/systemd/system/' || exit 0
+[ -d /run/systemd/system ] || exit 0
+exec systemctl daemon-reload
