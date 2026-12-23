@@ -10,4 +10,7 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - `emperor history` shows what was installed, changed and removed, and when.
 - `emperor --version`
 - `OPTIONS` and `REFUSED` adapt `emperor-build` to systems with another layout.
+- An upgrade that follows an interrupted one no longer leaves files of the version in between.
+- `--root` with an empty name is refused, and removing never deletes files outside of it.
+- Answering no no longer changes the mark of a dependency.
 - A timer for systemd installs updates every night, if you turn it on.

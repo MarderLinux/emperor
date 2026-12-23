@@ -117,6 +117,12 @@ echo "Part of whole" > "$dir/recipes/half/about"
 echo 'usr/lib/lib*.so.*' > "$dir/recipes/half/paths"
 ok "build a package with a part" build whole
 no "a part cannot be built alone" build half
+printf 'usr/lib/odd*\nusr/lib\n' > "$dir/recipes/half/paths"
+no "a file and then its directory is refused" build whole
+echo 'usr/lib/lib*.so.*' > "$dir/recipes/half/paths"
+mv "$dir/recipes/half" "$dir/recipes/Half"
+no "wrong name of a part is refused" build whole
+mv "$dir/recipes/Half" "$dir/recipes/half"
 index; e update
 ok "install a package with its part" e install whole
 ok "part is installed" [ "$(cat "$root/usr/lib/libhalf.so.1")" = half ]
@@ -203,6 +209,8 @@ EOF
 build kernel; index; e update
 ok "install a kernel" e install kernel
 
+if sh "$top/emperor" -y --root "" remove app > "$dir/out" 2>&1; then r=1; else r=0; fi
+result $r "an empty name for --root is refused"
 no "essential package stays" e remove base
 no "needed package stays" e remove lib
 ok "remove" e remove app
@@ -513,6 +521,47 @@ ok "new library is there" [ -f "$root/usr/lib/libold.so.2" ]
 ok "new setting is next to the changed one" [ "$(cat "$root/etc/olduser.conf.new")" = 2 ]
 ok "no pending record is left" [ -z "$(ls -A "$root/var/lib/emperor/pending")" ]
 
+# Version 2 was interrupted, then version 3 comes
+recipe skip 1.0 "" <<'EOF'
+mkdir -p "$1/etc" "$1/usr/share/skip"
+echo 1 > "$1/etc/skip.conf"
+echo 1 > "$1/usr/share/skip/one"
+EOF
+publish skip; e install skip
+mkdir -p "$root/var/lib/emperor/pending/skip"
+echo 2 > "$root/etc/skip.conf"; echo 2 > "$root/usr/share/skip/two"
+printf 'f\t%s\t/etc/skip.conf\nf\t0\t/usr/share/skip/two\nd\t755\t/usr/share/skip\n' \
+	"$(sha256sum < "$root/etc/skip.conf" | cut -d ' ' -f 1)" > "$root/var/lib/emperor/pending/skip/files"
+recipe skip 3.0 "" <<'EOF'
+mkdir -p "$1/etc" "$1/usr/share/skip"
+echo 3 > "$1/etc/skip.conf"
+echo 3 > "$1/usr/share/skip/three"
+EOF
+publish skip
+ok "upgrade past an interrupted version" e upgrade
+ok "only files of the newest version are there" [ "$(ls "$root/usr/share/skip")" = three ]
+ok "its setting is not seen as changed" [ "$(cat "$root/etc/skip.conf")" = 3 ]
+ok "no second setting is left" [ ! -e "$root/etc/skip.conf.new" ]
+mv "$root/usr/share/skip" "$dir/skip"; ln -s "$dir/skip" "$root/usr/share/skip"
+ok "remove a package whose directory leads out of the root" e remove skip
+ok "nothing is deleted outside" [ -f "$dir/skip/three" ]
+rm -f "$root/usr/share/skip"
+
+# No to the question must not change the mark of a dependency
+recipe need 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/need"
+EOF
+recipe user 1.0 need <<'EOF'
+mkdir -p "$1/usr/share/user"
+EOF
+publish need user; e install user
+sh "$top/emperor" --root "$root" install need first > "$dir/out" 2>&1 < /dev/null
+e list
+ok "no keeps the mark of a dependency" says "need 1.0-1 (dependency)"
+e install need; e list
+ok "asking for it removes the mark" says "^need 1.0-1$"
+e remove user need
+
 mv "$root/var/lib/emperor/installed/twins" "$root/var/lib/emperor/ready"
 ok "record that was being exchanged is found" e install twins
 ok "and nothing is installed again" says "Already installed"
@@ -599,7 +648,7 @@ ok "hook for libraries of another processor type" hook 10-ldconfig /usr/lib32/li
 ok "hook for users" hook 20-sysusers /usr/lib/sysusers.d/x.conf "systemd-sysusers "
 ok "hook for hardware" hook 30-hwdb /usr/lib/udev/hwdb.d/x.hwdb "systemd-hwdb update"
 ok "hook for directories" hook 40-tmpfiles /usr/lib/tmpfiles.d/x.conf "systemd-tmpfiles --create"
-ok "hook for modules leaves out removed kernels" hook 50-depmod /usr/lib/modules/0-removed/kernel ""
+ok "hook for modules leaves out removed kernels" hook 50-depmod /usr/lib/modules/0-removed/extra/x.ko.zst ""
 for h in "$top"/hooks/*; do ok "hook ${h##*/} skips other files" hook "${h##*/}" /usr/share/other ""; done
 
 echo "$passed passed, $failed failed"

@@ -49,7 +49,8 @@ for url in $(list "$recipe/sources"); do
 	number=$((number + 1))
 	file=$SOURCES/${url##*/}
 	sum=$(sed -n "${number}p" "$work/checksums")
-	if [ ! -f "$file" ]; then
+	# Another recipe can have a file with the same name
+	if [ ! -f "$file" ] || ! echo "$sum  $file" | sha256sum -c --status - 2>/dev/null; then
 		curl -fsSL --retry 3 --proto '=https' -o "$file.part" "$url" || die "$name: cannot fetch $url"
 		mv "$file.part" "$file"
 	fi
@@ -124,6 +125,7 @@ for file in "${recipe%/*}"/*/part-of; do
 	[ -f "$file" ] && [ "$(cat "$file")" = "$name" ] || continue
 	dir=${file%/part-of}
 	part=${dir##*/}
+	case $part in [!a-z0-9]*|*[!a-z0-9+._-]*) die "not a valid name: $part" ;; esac
 	[ -s "$dir/about" ] && [ -s "$dir/paths" ] || die "$part: about or paths is missing"
 	mkdir -p "$work/parts/$part"
 	list "$dir/paths" | ( cd "$work/stage" && while read -r pattern; do
@@ -132,6 +134,7 @@ for file in "${recipe%/*}"/*/part-of; do
 	done ) > "$work/moved"
 	while read -r path; do
 		mkdir -p "$work/parts/$part/$(dirname "$path")"
+		[ ! -e "$work/parts/$part/$path" ] || die "$part: write $path before the files in it, or leave them out"
 		mv "$work/stage/$path" "$work/parts/$part/$path"
 	done < "$work/moved"
 	package "$part" "$dir" "$work/parts/$part"
