@@ -12,11 +12,9 @@ Three scripts do everything:
 | `emperor-build` | Builds a package from a recipe |
 | `emperor-index` | Writes and signs the index of a repository |
 
-## Is it for you?
+## Who it is for
 
-**Yes**, if you build a Linux system yourself, for example with Linux From Scratch, and want packages and updates without writing the tools for that.
-
-**No**, if you use Debian, Fedora, Arch or another finished distribution. They have a package manager, and emperor would get in its way.
+emperor is for people who build their own Linux system, for example with Linux From Scratch, and want packages and updates. Do not use it on Debian, Fedora, Arch or another finished distribution. They have their own package manager.
 
 ## Try it
 
@@ -57,7 +55,7 @@ emperor follows its channel exactly. If the channel contains an older version th
 
 ## What it does not do
 
-- Requirements for certain versions. A package needs another one, not a certain version of it. Build packages of one channel together.
+- Requirements for certain versions. A package can only name the other package. Build packages of one channel together.
 - Choosing between packages that offer the same thing.
 - Undoing an upgrade by itself.
 
