@@ -2,7 +2,7 @@
 
 A small package manager for your own Linux distribution: signed binary packages, dependencies and channels, written in shell.
 
-> **Status: early development.** emperor passes its tests, and the version inside of [MothLinuxServer](https://github.com/MothLinuxServer/MothLinuxServer) that it comes from installs that system in virtual machines. It has not run on many real computers yet. The format of packages can still change. Try it in a virtual machine first.
+> **Status: early development.** emperor passes its tests, and the version inside of [MarderLinuxServer](https://github.com/MarderLinux/MarderLinuxServer) that it comes from installs that system in virtual machines. It has not run on many real computers yet. The format of packages can still change. Try it in a virtual machine first.
 
 Three scripts do everything:
 
@@ -23,7 +23,7 @@ Three scripts do everything:
 The demo builds two packages, signs a repository and installs from it. It needs root, but only works in a temporary directory:
 
 ```sh
-git clone https://github.com/MothLinuxServer/emperor
+git clone https://github.com/MarderLinux/emperor
 cd emperor
 sudo sh example/demo.sh
 ```
@@ -83,7 +83,7 @@ The tests only work in a temporary directory.
 
 ## Origin
 
-emperor is developed for [MothLinuxServer](https://github.com/MothLinuxServer/MothLinuxServer). The name and the first idea come from [MothLinux](https://github.com/mothlinux2/mothlinux), which has its own, separate emperor. Their packages do not fit together.
+emperor is developed for [MarderLinuxServer](https://github.com/MarderLinux/MarderLinuxServer). The name and the first idea come from [MothLinux](https://github.com/mothlinux2/mothlinux), which has its own, separate emperor. Their packages do not fit together.
 
 ## License
 
