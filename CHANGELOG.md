@@ -2,6 +2,8 @@
 
 ## 0.1.0 (in development)
 
+- `source/` holds the emperor in C that builds packages from source, with its recipes, taken from [MothLinux](https://github.com/mothlinux2/mothlinux).
+
 The first version as a project of its own. Compared to the emperor inside of MothLinuxServer:
 
 - Hooks decide what happens after an installation. Before, these steps were built in.

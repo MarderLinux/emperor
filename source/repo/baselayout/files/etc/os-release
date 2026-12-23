@@ -1,0 +1,4 @@
+NAME="MarderLinux"
+PRETTY_NAME="MarderLinux (built from source)"
+ID=marderlinux
+ANSI_COLOR="38;2;240;140;44"

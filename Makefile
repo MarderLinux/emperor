@@ -16,7 +16,10 @@ install-systemd:
 	install -m 644 systemd/* $(DESTDIR)/usr/lib/systemd/system
 	sed -i 's|/usr/bin/emperor|$(PREFIX)/bin/emperor|' $(DESTDIR)/usr/lib/systemd/system/emperor-upgrade.service
 
+source:
+	$(MAKE) -C source
+
 check:
 	sh tests/test.sh
 
-.PHONY: all install install-hooks install-systemd check
+.PHONY: all install install-hooks install-systemd source check

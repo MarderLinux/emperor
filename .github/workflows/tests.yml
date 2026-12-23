@@ -12,3 +12,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo sh example/demo.sh
       - run: sudo make check
+      - run: make source

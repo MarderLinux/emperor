@@ -61,6 +61,12 @@ emperor follows its channel exactly. If the channel contains an older version th
 - Choosing between packages that offer the same thing.
 - Undoing an upgrade by itself.
 
+## Building packages from source
+
+The directory [source](source) holds a second emperor, written in C. It downloads the source code of a program, builds it on your computer and installs it. It comes with recipes for a small system with musl, from the compiler to the kernel. `make source` compiles it.
+
+The two do not share a database or recipes yet. Use one of them per system.
+
 ## Documentation
 
 - [Using emperor in your own system](docs/your-system.md)
