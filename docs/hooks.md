@@ -14,7 +14,7 @@ A hook is a program in one of these directories:
 - After every change, emperor starts all hooks in the order of their names.
 - A hook gets the list of all paths that were installed, replaced or removed, one per line, on its standard input. It decides itself if there is something to do.
 - Hooks run as root. With `--root DIR` they run inside of `DIR` with `chroot`, so a hook always sees the system it works for as `/`.
-- A hook has to be executable. Other files are left out.
+- A hook has to be an executable file. Other files are left out. If it is a link, use a relative one.
 - If a hook fails, emperor shows a warning and goes on.
 - If emperor was interrupted, the next `install` or `upgrade` runs the hooks again. A hook must not cause harm when it runs twice.
 

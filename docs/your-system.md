@@ -15,10 +15,10 @@ This page is for people who build a Linux system themselves, for example with [L
 ## 1. Install emperor
 
 ```sh
-make install install-hooks
+sudo make install install-hooks
 ```
 
-With systemd, `make install-systemd` adds a timer that installs updates every night. It is off until you run `systemctl enable --now emperor-upgrade.timer`.
+With systemd, `sudo make install-systemd` adds a timer that installs updates every night. It is off until you run `sudo systemctl enable --now emperor-upgrade.timer`.
 
 To put emperor into a package of its own, use `make DESTDIR="$1" install install-hooks` in the build script.
 
@@ -67,17 +67,18 @@ server=https://example.org/{channel}/{arch}
 A new system in an empty directory, which can be a mounted disk. The key and the settings have to be in this directory first:
 
 ```sh
-emperor --root /mnt update
-emperor --root /mnt install NAME...
+sudo emperor --root /mnt update
+sudo emperor --root /mnt install NAME...
 ```
 
 On a system that is running already, the files exist but belong to no package. emperor refuses to replace them. If the package really contains what is on the disk, take the files over:
 
 ```sh
-emperor --overwrite install NAME
+sudo emperor update
+sudo emperor --overwrite install NAME
 ```
 
-Try this on a copy or in a virtual machine first.
+This replaces the files without a copy of the old ones. Make a backup first, and try it in a virtual machine.
 
 ## Kernels
 

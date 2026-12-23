@@ -40,16 +40,10 @@ Prints a greeting
 any
 ```
 
-`depends`:
-
-```
-bash
-```
-
 `greeting`, the program itself:
 
 ```sh
-#!/usr/bin/bash
+#!/bin/sh
 . /etc/greeting.conf
 echo "$text"
 ```
@@ -111,7 +105,7 @@ These are optional:
 | --- | --- |
 | `sources` | Addresses of the downloads, one per line. Only `https` works. |
 | `checksums` | SHA-256 of every source, one per line in the same order |
-| `depends` | Packages needed to run it, one name per line. emperor installs them too. |
+| `depends` | Packages needed to run it, one name per line. emperor installs them too. Every name has to be a package in your repository or on the machine. |
 | `builddepends` | Packages needed only to build it, one name per line. This is information for people. `emperor-build` does not install or check them. |
 | `arch` | `any` if the package works on every processor. Without the file, it is the type of the machine that builds. |
 | `essential` | The package cannot be removed. The file can be empty. |
