@@ -152,6 +152,14 @@ It can use:
 --prefix=/usr --sbindir=/usr/bin --libdir=/usr/lib --libexecdir=/usr/lib --sysconfdir=/etc --localstatedir=/var --disable-static
 ```
 
+### If make reports strange errors
+
+The variables of the table are in the environment, so `make` sees them too. A few programs use the same names in their Makefiles. LVM for example stops with `Is a directory`, because it adds its own files to `SOURCES`. Remove the variable at the beginning of the build script:
+
+```sh
+unset SOURCES
+```
+
 ## Rules for the content
 
 - Programs go to `/usr/bin`, libraries to `/usr/lib`, settings to `/etc`.
