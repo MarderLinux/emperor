@@ -64,6 +64,7 @@ emperor follows its channel exactly. If the channel contains an older version th
 - [Using emperor in your own system](docs/your-system.md)
 - [Writing recipes](docs/recipes.md)
 - [Hooks](docs/hooks.md)
+- [The packages of MarderLinux](https://github.com/MarderLinux/packages), an example of a signed repository on GitHub Releases
 
 ## Tests
 
