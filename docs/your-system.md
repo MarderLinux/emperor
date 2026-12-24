@@ -18,6 +18,8 @@ This page is for people who build a Linux system themselves, for example with [L
 sudo make install install-hooks
 ```
 
+`sudo make install-doc` adds the manual pages, and `sudo make install-completion` completes commands and names of packages with the Tab key in bash, zsh and fish.
+
 With systemd, `sudo make install-systemd` adds a timer that installs updates every night. It is off until you run `sudo systemctl enable --now emperor-upgrade.timer`.
 
 To put emperor into a package of its own, use `make DESTDIR="$1" install install-hooks` in the build script.
