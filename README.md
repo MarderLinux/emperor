@@ -40,7 +40,7 @@ emperor history            # what was changed, and when
 emperor channel NAME       # follow another channel
 ```
 
-`emperor --help` lists all commands and options.
+`emperor --help` lists all commands and options. There are also manual pages, and completion for bash, zsh and fish.
 
 ## What it takes care of
 
