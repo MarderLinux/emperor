@@ -209,6 +209,7 @@ These variables change how it works:
 | --- | --- | --- |
 | `SOURCES` | Directory for downloads | `/var/cache/emperor-build` |
 | `WORK` | Directory for building | `/var/tmp/emperor-build` |
+| `MIRROR` | Address with copies of the sources, used when a download is missing or has changed. A copy is called like the source, with the first 12 characters of its checksum and `-` in front | Not set |
 | `JOBS` | Number of parallel jobs | Number of processors |
 | `KEEP` | Any value keeps the build directory | Not set, it is deleted after success |
 | `CFLAGS`, `CXXFLAGS` | Arguments for the compiler | `-O2 -pipe` |
