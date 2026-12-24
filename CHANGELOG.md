@@ -23,3 +23,6 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - Packages keep the capabilities of files. This needs GNU tar, and for building also `getcap` and `setcap`.
 - A download that stands still for a minute is given up.
 - A timer for systemd installs updates every night, if you turn it on.
+- `MIRROR` names an address with copies of the sources, for downloads that have disappeared or changed.
+- Manual pages for all three programs.
+- Completion for bash, zsh and fish.
