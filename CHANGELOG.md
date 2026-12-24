@@ -8,6 +8,7 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - Packages end with `.emperor.tar.zst`. The tools are called `emperor-build` and `emperor-index`.
 - Channels can have any name.
 - `emperor history` shows what was installed, changed and removed, and when.
+- Every package contains the licence texts of its source.
 - `emperor --version`
 - `OPTIONS` and `REFUSED` adapt `emperor-build` to systems with another layout.
 - An upgrade that follows an interrupted one no longer leaves files of the version in between.
