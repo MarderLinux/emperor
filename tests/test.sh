@@ -161,16 +161,19 @@ mkdir -p "$1/usr/bin" "$1/usr/lib"
 echo whole > "$1/usr/bin/whole"
 echo half > "$1/usr/lib/libhalf.so.1"
 echo odd > "$1/usr/lib/odd\\x2dname"
+install -d -m 750 "$1/usr/lib/half"
+echo data > "$1/usr/lib/half/data"
 EOF
 mkdir "$dir/recipes/half"
 echo whole > "$dir/recipes/half/part-of"
 echo "Part of whole" > "$dir/recipes/half/about"
-echo 'usr/lib/lib*.so.*' > "$dir/recipes/half/paths"
+printf '%s\n' 'usr/lib/lib*.so.*' usr/lib/half/data > "$dir/recipes/half/paths"
 ok "build a package with a part" build whole
+ok "directories of a part keep their rights" sh -c "zstd -dcq '$repo'/half-*.zst | tar -tv | grep -q '^drwxr-x--- .*usr/lib/half/\$'"
 no "a part cannot be built alone" build half
 printf 'usr/lib/odd*\nusr/lib\n' > "$dir/recipes/half/paths"
 no "a file and then its directory is refused" build whole
-echo 'usr/lib/lib*.so.*' > "$dir/recipes/half/paths"
+printf '%s\n' 'usr/lib/lib*.so.*' usr/lib/half/data > "$dir/recipes/half/paths"
 mv "$dir/recipes/half" "$dir/recipes/Half"
 no "wrong name of a part is refused" build whole
 mv "$dir/recipes/Half" "$dir/recipes/half"
