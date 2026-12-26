@@ -9,7 +9,7 @@ tab=$(printf '\t')
 root= yes= overwrite= unsigned= tmp= staged= stale= broken=
 
 say() { printf '%s\n' "$*"; }
-warn() { printf 'emperor: %s\n' "$*" >&2; }
+warn() { printf 'emperor: %s\n' "$*" >&2 || :; }
 die() { warn "$*"; exit 1; }
 
 usage() {
@@ -371,6 +371,8 @@ transaction() {
 	# The records and the new files have to be on the disk before they replace the old ones
 	while IFS=$tab read -r name _; do record "$name"; done < "$tmp/order"
 	sync
+	# Stopping between the files of two versions could leave a system that does not start
+	trap '' HUP INT PIPE TERM
 	while IFS= read -r path; do rm -rf "$root$path"; done < "$tmp/swap"
 	# In the reversed order programs come before their libraries
 	if ! cmp -s "$tmp/plan" "$tmp/order"; then
@@ -384,11 +386,13 @@ transaction() {
 		sync
 	fi
 	while IFS=$tab read -r name version _; do
-		say "Installing $name $version"
+		say "Installing $name $version" || :
 		commit "$name"
 	done < "$tmp/order"
 	sync
 	finish
+	trap - PIPE
+	trap 'exit 1' HUP INT TERM
 	rm -rf "$stages"
 	staged=
 	run_hooks
@@ -787,9 +791,9 @@ cmd_channel() {
 	case $1 in ''|*[!a-z0-9._-]*) die "not a valid channel name: $1" ;; esac
 	lock
 	mkdir -p "$(dirname "$conf")"
-	[ ! -f "$conf" ] || sed '/^channel=/d' "$conf" > "$tmp/conf"
+	[ ! -f "$conf" ] || awk '!/^channel=/' "$conf" > "$tmp/conf"
 	echo "channel=$1" >> "$tmp/conf"
-	cp -p "$conf" "$conf.part"
+	[ ! -f "$conf" ] || cp -p "$conf" "$conf.part"
 	cat "$tmp/conf" > "$conf.part"
 	sync
 	mv -f "$conf.part" "$conf"

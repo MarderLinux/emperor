@@ -860,5 +860,32 @@ ok "hook for directories" hook 40-tmpfiles /usr/lib/tmpfiles.d/x.conf "systemd-t
 ok "hook for modules leaves out removed kernels" hook 50-depmod /usr/lib/modules/0-removed/extra/x.ko.zst ""
 for h in "$top"/hooks/*; do ok "hook ${h##*/} skips other files" hook "${h##*/}" /usr/share/other ""; done
 
+recipe signal 1.0 "" <<'EOF'
+mkdir -p "$1/usr/share/signal"
+echo a > "$1/usr/share/signal/a"
+echo b > "$1/usr/share/signal/b"
+EOF
+printf 'channel=stable\nserver=file://%s\n' "$repo" > "$root/etc/emperor/emperor.conf"
+build signal; sleep 1; index stable; e update
+mkdir "$dir/signalbin"
+cat > "$dir/signalbin/mv" <<'EOF'
+#!/bin/sh
+case " $* " in *" -f -t "*) touch "$SIGNALS"; for id in $PPID $$; do kill -INT "$id"; kill -HUP "$id"; kill -TERM "$id"; done ;; esac
+PATH=${PATH#*:}
+exec mv "$@"
+EOF
+chmod 755 "$dir/signalbin/mv"
+signals() { (export SIGNALS="$dir/signals" PATH="$dir/signalbin:$PATH"; e install signal); }
+ok "signals do not stop the exchange of files" signals
+ok "the signals were sent" [ -e "$dir/signals" ]
+ok "all files are there after them" e check signal
+
+printf 'server=file://%s' "$repo" > "$root/etc/emperor/emperor.conf"
+ok "change the channel in a file without a last line break" e channel stable
+ok "the server is still correct" grep -Fqx "server=file://$repo" "$root/etc/emperor/emperor.conf"
+rm "$root/etc/emperor/emperor.conf"
+ok "change the channel without a file" e channel stable
+ok "the file is there" grep -qx channel=stable "$root/etc/emperor/emperor.conf"
+
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]

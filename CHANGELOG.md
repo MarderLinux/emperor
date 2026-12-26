@@ -23,6 +23,8 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - A download with a wrong checksum is not kept.
 - Packages keep the capabilities of files. This needs GNU tar, and for building also `getcap` and `setcap`.
 - A download that stands still for a minute is given up.
+- Ctrl+C, a closed terminal or a shutdown no longer stops emperor while it exchanges files.
+- `emperor channel` works without a settings file and with one that has no last line break.
 - A timer for systemd installs updates every night, if you turn it on.
 - `MIRROR` names an address with copies of the sources, for downloads that have disappeared or changed.
 - Manual pages for all three programs.
