@@ -10,6 +10,8 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - `emperor history` shows what was installed, changed and removed, and when.
 - Every package contains the licence texts of its source.
 - `emperor --version`
+- `emperor check` without root rights names files it cannot read instead of calling them missing.
+- `emperor owns` finds files in the root directory.
 - `OPTIONS` and `REFUSED` adapt `emperor-build` to systems with another layout.
 - An upgrade that follows an interrupted one no longer leaves files of the version in between.
 - `emperor update` tries again for a moment when the server is being updated and the index is missing or does not match its signature yet.
