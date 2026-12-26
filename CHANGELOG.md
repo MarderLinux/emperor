@@ -12,7 +12,7 @@ The first version as a project of its own. Compared to the emperor inside of Mot
 - `emperor --version`
 - `OPTIONS` and `REFUSED` adapt `emperor-build` to systems with another layout.
 - An upgrade that follows an interrupted one no longer leaves files of the version in between.
-- `emperor update` tries again for a moment when the server is being updated and the index does not match its signature yet.
+- `emperor update` tries again for a moment when the server is being updated and the index is missing or does not match its signature yet.
 - `--root` with an empty name is refused, and removing never deletes files outside of it.
 - Answering no no longer changes the mark of a dependency.
 - Options work before and after the command. Words that a command does not need are an error.
